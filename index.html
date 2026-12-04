@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#2563eb" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <title>くらし手帳 | タスク・日用品・書籍管理</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="apple-touch-icon" href="./icon.svg" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Header -->
+    <header class="app-header">
+      <div class="header-inner">
+        <div class="brand">
+          <img src="./icon.svg" alt="" class="brand-icon" width="28" height="28" />
+          <span class="brand-title">くらし手帳</span>
+        </div>
+
+        <!-- Desktop Tabs -->
+        <nav class="top-tabs" aria-label="メイン機能切り替え">
+          <button type="button" class="tab-btn is-active" data-tab="tasks" aria-controls="panel-tasks" aria-selected="true">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/><path d="m9 16 2 2 4-4"/></svg>
+            <span>タスク管理</span>
+          </button>
+          <button type="button" class="tab-btn" data-tab="supplies" aria-controls="panel-supplies" aria-selected="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5M12 22V12"/></svg>
+            <span>日用品ストック</span>
+          </button>
+          <button type="button" class="tab-btn" data-tab="books" aria-controls="panel-books" aria-selected="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
+            <span>書籍管理</span>
+          </button>
+        </nav>
+
+        <button type="button" id="btn-open-backup" class="btn btn-outline btn-sm backup-trigger" aria-label="バックアップと復元">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          <span>バックアップ</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Panels -->
+    <main class="app-main">
+      <!-- PANEL 1: タスク管理 -->
+      <section id="panel-tasks" class="tab-panel is-active" role="tabpanel" aria-label="タスク管理">
+        <div class="tasks-layout">
+          <!-- Calendar Card -->
+          <div class="card calendar-card">
+            <div class="calendar-header">
+              <button type="button" id="btn-prev-month" class="icon-btn" aria-label="前の月">
+                <svg viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg>
+              </button>
+              <div class="calendar-title-group">
+                <h2 id="calendar-month-label" class="calendar-month-label">2026年 12月</h2>
+                <button type="button" id="btn-today" class="btn btn-ghost btn-xs">今日</button>
+              </div>
+              <button type="button" id="btn-next-month" class="icon-btn" aria-label="次の月">
+                <svg viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
+              </button>
+            </div>
+
+            <div class="calendar-weekdays" aria-hidden="true">
+              <span class="is-sun">日</span>
+              <span>月</span>
+              <span>火</span>
+              <span>水</span>
+              <span>木</span>
+              <span>金</span>
+              <span class="is-sat">土</span>
+            </div>
+
+            <div id="calendar-grid" class="calendar-grid" role="grid" aria-label="月間カレンダー"></div>
+
+            <div class="calendar-legend">
+              <span class="legend-item"><i class="dot dot-general"></i>一般</span>
+              <span class="legend-item"><i class="dot dot-supply"></i>日用品</span>
+              <span class="legend-item"><i class="dot dot-book"></i>書籍</span>
+            </div>
+          </div>
+
+          <!-- Selected Date Tasks Card -->
+          <div class="tasks-right-col">
+            <div class="card day-tasks-card">
+              <div class="section-header">
+                <div>
+                  <h2 id="selected-date-label" class="section-title">12月4日 (金)</h2>
+                  <p id="selected-date-sub" class="section-sub">タスク 0件</p>
+                </div>
+                <button type="button" id="btn-add-task-modal" class="btn btn-primary btn-sm">
+                  <svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                  <span>タスク追加</span>
+                </button>
+              </div>
+
+              <form id="quick-task-form" class="quick-add-form">
+                <input
+                  type="text"
+                  id="quick-task-input"
+                  class="input"
+                  placeholder="この日のタスクをすばやく追加..."
+                  maxlength="100"
+                  autocomplete="off"
+                />
+                <button type="submit" class="btn btn-primary">追加</button>
+              </form>
+
+              <ul id="day-task-list" class="task-list"></ul>
+            </div>
+
+            <!-- Upcoming / Pending Overview -->
+            <div class="card upcoming-card">
+              <div class="upcoming-header">
+                <h3 class="upcoming-title">今後の未完了タスク</h3>
+                <span id="upcoming-count" class="badge badge-neutral">0</span>
+              </div>
+              <ul id="upcoming-task-list" class="upcoming-list"></ul>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- PANEL 2: 日用品ストック -->
+      <section id="panel-supplies" class="tab-panel" role="tabpanel" aria-label="日用品ストック" hidden>
+        <div class="panel-toolbar">
+          <div class="toolbar-title-row">
+            <div>
+              <h1 class="page-title">日用品ストック管理</h1>
+              <p class="page-desc">在庫数の増減、最終購入日、次回購入予定日のタスク転送が行えます</p>
+            </div>
+            <button type="button" id="btn-add-supply" class="btn btn-primary">
+              <svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              <span>日用品を追加</span>
+            </button>
+          </div>
+
+          <div class="toolbar-controls">
+            <div class="search-box">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+              <input type="search" id="supply-search" class="input" placeholder="日用品名で検索..." />
+            </div>
+            <div class="filter-pills" role="group" aria-label="日用品フィルター">
+              <button type="button" class="pill-btn is-active" data-supply-filter="all">すべて</button>
+              <button type="button" class="pill-btn" data-supply-filter="low">在庫少 (1以下)</button>
+            </div>
+          </div>
+
+          <div id="supply-batch-bar" class="batch-bar" hidden>
+            <span id="supply-selected-count">0件選択中</span>
+            <div class="batch-actions">
+              <button type="button" id="btn-clear-supply-selection" class="btn btn-ghost btn-sm">選択解除</button>
+              <button type="button" id="btn-batch-transfer-supplies" class="btn btn-primary btn-sm">選択した日用品をタスクへ転送</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="supply-list" class="card-grid"></div>
+      </section>
+
+      <!-- PANEL 3: 書籍管理 -->
+      <section id="panel-books" class="tab-panel" role="tabpanel" aria-label="書籍の所持巻数管理" hidden>
+        <div class="panel-toolbar">
+          <div class="toolbar-title-row">
+            <div>
+              <h1 class="page-title">書籍の所持巻数管理</h1>
+              <p class="page-desc">最新所持巻数の入力・増減、前回・次回発売日の管理とタスク転送が行えます</p>
+            </div>
+            <button type="button" id="btn-add-book" class="btn btn-primary">
+              <svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              <span>書籍を追加</span>
+            </button>
+          </div>
+
+          <div class="toolbar-controls">
+            <div class="search-box">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+              <input type="search" id="book-search" class="input" placeholder="書籍名で検索..." />
+            </div>
+            <select id="book-sort" class="input select-sm" aria-label="並び替え">
+              <option value="nextRelease">次回発売日が近い順</option>
+              <option value="updated">更新が新しい順</option>
+              <option value="title">書籍名順</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="book-list" class="card-grid"></div>
+      </section>
+    </main>
+
+    <!-- Mobile Bottom Navigation -->
+    <nav class="bottom-nav" aria-label="モバイルナビゲーション">
+      <button type="button" class="bottom-nav-btn is-active" data-tab="tasks" aria-controls="panel-tasks">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/><path d="m9 16 2 2 4-4"/></svg>
+        <span>タスク管理</span>
+      </button>
+      <button type="button" class="bottom-nav-btn" data-tab="supplies" aria-controls="panel-supplies">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5M12 22V12"/></svg>
+        <span>日用品</span>
+      </button>
+      <button type="button" class="bottom-nav-btn" data-tab="books" aria-controls="panel-books">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
+        <span>書籍管理</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- MODAL: Task Add / Edit -->
+  <div id="modal-task" class="modal-backdrop" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-task-title">
+      <div class="modal-header">
+        <h2 id="modal-task-title" class="modal-title">タスクを追加</h2>
+        <button type="button" class="icon-btn modal-close" data-close-modal="modal-task" aria-label="閉じる">
+          <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <form id="form-task" class="modal-body">
+        <input type="hidden" id="task-id" />
+        <div class="form-group">
+          <label for="task-title-input" class="form-label">タスク名 <span class="req">*</span></label>
+          <input type="text" id="task-title-input" class="input" required maxlength="100" placeholder="例：ゴミ出し、洗剤を買う" />
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="task-date-input" class="form-label">日付 <span class="req">*</span></label>
+            <input type="date" id="task-date-input" class="input" required />
+          </div>
+          <div class="form-group">
+            <label for="task-source-input" class="form-label">分類</label>
+            <select id="task-source-input" class="input">
+              <option value="general">一般</option>
+              <option value="supply">日用品</option>
+              <option value="book">書籍</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="task-memo-input" class="form-label">メモ</label>
+          <textarea id="task-memo-input" class="input textarea" rows="3" maxlength="300" placeholder="補足メモ（任意）"></textarea>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" data-close-modal="modal-task">キャンセル</button>
+          <button type="submit" class="btn btn-primary">保存する</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: Supply Add / Edit -->
+  <div id="modal-supply" class="modal-backdrop" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-supply-title">
+      <div class="modal-header">
+        <h2 id="modal-supply-title" class="modal-title">日用品を追加</h2>
+        <button type="button" class="icon-btn modal-close" data-close-modal="modal-supply" aria-label="閉じる">
+          <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <form id="form-supply" class="modal-body">
+        <input type="hidden" id="supply-id" />
+        <div class="form-group">
+          <label for="supply-name-input" class="form-label">日用品名 <span class="req">*</span></label>
+          <input type="text" id="supply-name-input" class="input" required maxlength="80" placeholder="例：洗濯洗剤、トイレットペーパー" />
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="supply-qty-input" class="form-label">現在の個数</label>
+            <input type="number" id="supply-qty-input" class="input" min="0" max="999" value="1" inputmode="numeric" required />
+          </div>
+          <div class="form-group">
+            <label for="supply-unit-input" class="form-label">単位（任意）</label>
+            <input type="text" id="supply-unit-input" class="input" maxlength="10" placeholder="個 / 本 / 袋" value="個" />
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="supply-last-input" class="form-label">最終購入日</label>
+            <input type="date" id="supply-last-input" class="input" />
+          </div>
+          <div class="form-group">
+            <label for="supply-next-input" class="form-label">次回購入予定日</label>
+            <input type="date" id="supply-next-input" class="input" />
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" data-close-modal="modal-supply">キャンセル</button>
+          <button type="submit" class="btn btn-primary">保存する</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: Book Add / Edit -->
+  <div id="modal-book" class="modal-backdrop" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-book-title">
+      <div class="modal-header">
+        <h2 id="modal-book-title" class="modal-title">書籍を追加</h2>
+        <button type="button" class="icon-btn modal-close" data-close-modal="modal-book" aria-label="閉じる">
+          <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <form id="form-book" class="modal-body">
+        <input type="hidden" id="book-id" />
+        <div class="form-group">
+          <label for="book-title-input" class="form-label">書籍名 <span class="req">*</span></label>
+          <input type="text" id="book-title-input" class="input" required maxlength="100" placeholder="例：〇〇の冒険" />
+        </div>
+        <div class="form-group">
+          <label for="book-vol-input" class="form-label">最新所持巻数</label>
+          <input type="number" id="book-vol-input" class="input" min="0" max="9999" value="1" inputmode="numeric" required />
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="book-prev-input" class="form-label">前回発売日</label>
+            <input type="date" id="book-prev-input" class="input" />
+          </div>
+          <div class="form-group">
+            <label for="book-next-input" class="form-label">次回販売日</label>
+            <input type="date" id="book-next-input" class="input" />
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" data-close-modal="modal-book">キャンセル</button>
+          <button type="submit" class="btn btn-primary">保存する</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: Transfer Date Prompt (when date is missing or confirming transfer) -->
+  <div id="modal-transfer" class="modal-backdrop" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-transfer-title">
+      <div class="modal-header">
+        <h2 id="modal-transfer-title" class="modal-title">タスク管理へ転送</h2>
+        <button type="button" class="icon-btn modal-close" data-close-modal="modal-transfer" aria-label="閉じる">
+          <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <form id="form-transfer" class="modal-body">
+        <p id="transfer-desc" class="modal-desc"></p>
+        <div class="form-group">
+          <label for="transfer-date-input" class="form-label">予定日 <span class="req">*</span></label>
+          <input type="date" id="transfer-date-input" class="input" required />
+        </div>
+        <div class="form-group" id="transfer-title-group">
+          <label for="transfer-title-input" class="form-label">登録するタスク名 <span class="req">*</span></label>
+          <input type="text" id="transfer-title-input" class="input" required maxlength="100" />
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" data-close-modal="modal-transfer">キャンセル</button>
+          <button type="submit" class="btn btn-primary">タスクへ転送する</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: Backup & Restore -->
+  <div id="modal-backup" class="modal-backdrop" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-backup-title">
+      <div class="modal-header">
+        <h2 id="modal-backup-title" class="modal-title">データ管理・バックアップ</h2>
+        <button type="button" class="icon-btn modal-close" data-close-modal="modal-backup" aria-label="閉じる">
+          <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body backup-body">
+        <div class="backup-summary">
+          <div class="summary-stat">
+            <span class="stat-num" id="stat-tasks">0</span>
+            <span class="stat-label">タスク</span>
+          </div>
+          <div class="summary-stat">
+            <span class="stat-num" id="stat-supplies">0</span>
+            <span class="stat-label">日用品</span>
+          </div>
+          <div class="summary-stat">
+            <span class="stat-num" id="stat-books">0</span>
+            <span class="stat-label">書籍</span>
+          </div>
+        </div>
+        <p class="backup-meta">最終バックアップ: <strong id="last-backup-label">未実施</strong></p>
+
+        <div class="backup-section">
+          <h3 class="backup-heading">1. バックアップを保存（書き出し）</h3>
+          <p class="backup-note">端末内に保存されている全データをJSONファイルとしてダウンロードします。</p>
+          <button type="button" id="btn-export-json" class="btn btn-primary btn-block">
+            <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span>JSONファイルをダウンロード</span>
+          </button>
+        </div>
+
+        <div class="backup-section">
+          <h3 class="backup-heading">2. バックアップから復元（読み込み）</h3>
+          <p class="backup-note">保存したJSONファイルを選択してデータを復元します。</p>
+          <div class="import-mode-row">
+            <label class="radio-label">
+              <input type="radio" name="import-mode" value="replace" checked />
+              <span>上書き復元</span>
+            </label>
+            <label class="radio-label">
+              <input type="radio" name="import-mode" value="merge" />
+              <span>既存データに追加統合</span>
+            </label>
+          </div>
+          <label class="btn btn-outline btn-block file-upload-btn">
+            <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>JSONファイルを選択して復元</span>
+            <input type="file" id="input-import-json" accept="application/json,.json" hidden />
+          </label>
+        </div>
+
+        <div class="backup-section backup-danger">
+          <h3 class="backup-heading">その他</h3>
+          <div class="danger-actions">
+            <button type="button" id="btn-load-sample" class="btn btn-ghost btn-sm">サンプルデータを追加</button>
+            <button type="button" id="btn-reset-all" class="btn btn-danger-ghost btn-sm">全データを初期化</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <script src="./app.js" defer></script>
+</body>
+</html>
