@@ -1,4 +1,4 @@
-const CACHE_NAME = 'kurashi-techo-v1';
+const CACHE_NAME = 'kurashi-techo-v2';
 const ASSETS = [
   './',
   './index.html',

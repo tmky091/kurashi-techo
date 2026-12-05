@@ -3,6 +3,16 @@
 
   const STORAGE_KEY = 'kurashi_techo_v1';
   const WEEKDAYS_JA = ['日', '月', '火', '水', '木', '金', '土'];
+  const ALL_TAG = '__ALL__';
+  const DEFAULT_SUPPLY_TAGS = [
+    '日用品',
+    '食料',
+    '洗面台用品',
+    '台所用品',
+    'トイレ用品',
+    '風呂用品',
+    'その他'
+  ];
 
   // --- Utilities ---
   function todayStr() {
@@ -67,6 +77,20 @@
     return Math.min(max, Math.max(min, n));
   }
 
+  function uniqueTags(arr) {
+    if (!Array.isArray(arr)) return [];
+    const seen = new Set();
+    const out = [];
+    for (const rawTag of arr) {
+      if (typeof rawTag !== 'string') continue;
+      const t = rawTag.trim();
+      if (!t || seen.has(t)) continue;
+      seen.add(t);
+      out.push(t);
+    }
+    return out;
+  }
+
   // --- State ---
   function createEmptyData() {
     return {
@@ -74,7 +98,9 @@
       lastBackupAt: null,
       tasks: [],
       supplies: [],
-      books: []
+      books: [],
+      supplyTags: [...DEFAULT_SUPPLY_TAGS],
+      bookTags: []
     };
   }
 
@@ -83,6 +109,10 @@
     if (!raw || typeof raw !== 'object') return base;
 
     base.lastBackupAt = typeof raw.lastBackupAt === 'string' ? raw.lastBackupAt : null;
+    base.supplyTags = Array.isArray(raw.supplyTags)
+      ? uniqueTags(raw.supplyTags)
+      : [...DEFAULT_SUPPLY_TAGS];
+    base.bookTags = Array.isArray(raw.bookTags) ? uniqueTags(raw.bookTags) : [];
 
     if (Array.isArray(raw.tasks)) {
       base.tasks = raw.tasks
@@ -103,30 +133,45 @@
     if (Array.isArray(raw.supplies)) {
       base.supplies = raw.supplies
         .filter((s) => s && typeof s.name === 'string')
-        .map((s) => ({
-          id: typeof s.id === 'string' ? s.id : createId('sup'),
-          name: s.name.trim(),
-          quantity: clampInt(s.quantity, 0, 999),
-          unit: typeof s.unit === 'string' && s.unit.trim() ? s.unit.trim() : '個',
-          lastPurchaseDate: typeof s.lastPurchaseDate === 'string' ? s.lastPurchaseDate : '',
-          nextPurchaseDate: typeof s.nextPurchaseDate === 'string' ? s.nextPurchaseDate : '',
-          createdAt: typeof s.createdAt === 'string' ? s.createdAt : new Date().toISOString(),
-          updatedAt: typeof s.updatedAt === 'string' ? s.updatedAt : new Date().toISOString()
-        }));
+        .map((s) => {
+          const tags = uniqueTags(s.tags);
+          for (const tag of tags) {
+            if (!base.supplyTags.includes(tag)) base.supplyTags.push(tag);
+          }
+          return {
+            id: typeof s.id === 'string' ? s.id : createId('sup'),
+            name: s.name.trim(),
+            quantity: clampInt(s.quantity, 0, 999),
+            unit: typeof s.unit === 'string' && s.unit.trim() ? s.unit.trim() : '個',
+            lastPurchaseDate: typeof s.lastPurchaseDate === 'string' ? s.lastPurchaseDate : '',
+            nextPurchaseDate: typeof s.nextPurchaseDate === 'string' ? s.nextPurchaseDate : '',
+            tags,
+            createdAt: typeof s.createdAt === 'string' ? s.createdAt : new Date().toISOString(),
+            updatedAt: typeof s.updatedAt === 'string' ? s.updatedAt : new Date().toISOString()
+          };
+        });
     }
 
     if (Array.isArray(raw.books)) {
       base.books = raw.books
         .filter((b) => b && typeof b.title === 'string')
-        .map((b) => ({
-          id: typeof b.id === 'string' ? b.id : createId('bok'),
-          title: b.title.trim(),
-          ownedVolume: clampInt(b.ownedVolume, 0, 9999),
-          prevReleaseDate: typeof b.prevReleaseDate === 'string' ? b.prevReleaseDate : '',
-          nextReleaseDate: typeof b.nextReleaseDate === 'string' ? b.nextReleaseDate : '',
-          createdAt: typeof b.createdAt === 'string' ? b.createdAt : new Date().toISOString(),
-          updatedAt: typeof b.updatedAt === 'string' ? b.updatedAt : new Date().toISOString()
-        }));
+        .map((b) => {
+          const tags = uniqueTags(b.tags);
+          for (const tag of tags) {
+            if (!base.bookTags.includes(tag)) base.bookTags.push(tag);
+          }
+          return {
+            id: typeof b.id === 'string' ? b.id : createId('bok'),
+            title: b.title.trim(),
+            ownedVolume: clampInt(b.ownedVolume, 0, 9999),
+            lastPurchaseDate: typeof b.lastPurchaseDate === 'string' ? b.lastPurchaseDate : '',
+            prevReleaseDate: typeof b.prevReleaseDate === 'string' ? b.prevReleaseDate : '',
+            nextReleaseDate: typeof b.nextReleaseDate === 'string' ? b.nextReleaseDate : '',
+            tags,
+            createdAt: typeof b.createdAt === 'string' ? b.createdAt : new Date().toISOString(),
+            updatedAt: typeof b.updatedAt === 'string' ? b.updatedAt : new Date().toISOString()
+          };
+        });
     }
 
     return base;
@@ -160,9 +205,18 @@
     calMonth: initialDate.getMonth() + 1,
     supplySearch: '',
     supplyFilter: 'all',
+    supplySort: 'updated',
+    supplyActiveTag: ALL_TAG,
+    expandedSupplyIds: new Set(),
     selectedSupplyIds: new Set(),
+    supplyModalTags: new Set(),
     bookSearch: '',
     bookSort: 'nextRelease',
+    bookActiveTag: ALL_TAG,
+    expandedBookIds: new Set(),
+    bookModalTags: new Set(),
+    tagManagerType: null,
+    editingTagName: null,
     transferContext: null
   };
 
@@ -412,14 +466,143 @@
       .join('');
   }
 
-  // --- Rendering: Supplies ---
-  function renderSuppliesTab() {
+  // --- Tag Tab & Picker Helpers ---
+  function renderTagTabs(containerEl, tagsList, items, activeTag) {
+    const counts = new Map();
+    for (const tag of tagsList) counts.set(tag, 0);
+    for (const item of items) {
+      for (const tag of item.tags || []) {
+        if (counts.has(tag)) counts.set(tag, counts.get(tag) + 1);
+      }
+    }
+
+    const buttons = [
+      { key: ALL_TAG, label: 'すべて', count: items.length },
+      ...tagsList.map((tag) => ({ key: tag, label: tag, count: counts.get(tag) || 0 }))
+    ];
+
+    containerEl.innerHTML = buttons
+      .map((btn) => {
+        const active = activeTag === btn.key;
+        return `
+          <button type="button" class="tag-tab-btn${active ? ' is-active' : ''}" role="tab" aria-selected="${active}" data-tag-key="${escapeHtml(btn.key)}">
+            <span>${escapeHtml(btn.label)}</span>
+            <span class="tag-tab-count">(${btn.count})</span>
+          </button>
+        `;
+      })
+      .join('');
+  }
+
+  function renderModalTagPicker(type) {
+    const tagsList = type === 'supply' ? appData.supplyTags : appData.bookTags;
+    const selectedSet = type === 'supply' ? uiState.supplyModalTags : uiState.bookModalTags;
+    const container = type === 'supply' ? $('#supply-modal-tags') : $('#book-modal-tags');
+
+    if (tagsList.length === 0) {
+      container.innerHTML = '<span style="font-size:0.82rem;color:var(--text-muted);">タグがまだありません。下の入力欄から追加できます。</span>';
+      return;
+    }
+
+    container.innerHTML = tagsList
+      .map((tag) => {
+        const selected = selectedSet.has(tag);
+        return `<button type="button" class="tag-pick-chip${selected ? ' is-selected' : ''}" data-pick-tag="${escapeHtml(tag)}">${escapeHtml(tag)}</button>`;
+      })
+      .join('');
+  }
+
+  function renderItemTagBadges(tags) {
+    if (!tags || tags.length === 0) return '';
+    return tags.map((tag) => `<span class="tag-badge">${escapeHtml(tag)}</span>`).join('');
+  }
+
+  function getFilteredSortedSupplies() {
     const q = uiState.supplySearch.trim().toLowerCase();
     const items = appData.supplies.filter((item) => {
+      if (uiState.supplyActiveTag !== ALL_TAG && !(item.tags || []).includes(uiState.supplyActiveTag)) {
+        return false;
+      }
       if (q && !item.name.toLowerCase().includes(q)) return false;
       if (uiState.supplyFilter === 'low' && item.quantity > 1) return false;
       return true;
     });
+
+    items.sort((a, b) => {
+      switch (uiState.supplySort) {
+        case 'name':
+          return a.name.localeCompare(b.name, 'ja');
+        case 'qtyAsc':
+          return a.quantity - b.quantity || a.name.localeCompare(b.name, 'ja');
+        case 'qtyDesc':
+          return b.quantity - a.quantity || a.name.localeCompare(b.name, 'ja');
+        case 'lastPurchaseDesc': {
+          const ad = a.lastPurchaseDate || '0000-00-00';
+          const bd = b.lastPurchaseDate || '0000-00-00';
+          return bd.localeCompare(ad) || a.name.localeCompare(b.name, 'ja');
+        }
+        case 'nextPurchaseAsc': {
+          const ad = a.nextPurchaseDate || '9999-12-31';
+          const bd = b.nextPurchaseDate || '9999-12-31';
+          return ad.localeCompare(bd) || a.name.localeCompare(b.name, 'ja');
+        }
+        case 'updated':
+        default:
+          return b.updatedAt.localeCompare(a.updatedAt);
+      }
+    });
+
+    return items;
+  }
+
+  function getFilteredSortedBooks() {
+    const q = uiState.bookSearch.trim().toLowerCase();
+    const items = appData.books.filter((b) => {
+      if (uiState.bookActiveTag !== ALL_TAG && !(b.tags || []).includes(uiState.bookActiveTag)) {
+        return false;
+      }
+      if (q && !b.title.toLowerCase().includes(q)) return false;
+      return true;
+    });
+
+    items.sort((a, b) => {
+      switch (uiState.bookSort) {
+        case 'lastPurchaseDesc': {
+          const ad = a.lastPurchaseDate || '0000-00-00';
+          const bd = b.lastPurchaseDate || '0000-00-00';
+          return bd.localeCompare(ad) || a.title.localeCompare(b.title, 'ja');
+        }
+        case 'volDesc':
+          return b.ownedVolume - a.ownedVolume || a.title.localeCompare(b.title, 'ja');
+        case 'volAsc':
+          return a.ownedVolume - b.ownedVolume || a.title.localeCompare(b.title, 'ja');
+        case 'updated':
+          return b.updatedAt.localeCompare(a.updatedAt);
+        case 'title':
+          return a.title.localeCompare(b.title, 'ja');
+        case 'nextRelease':
+        default: {
+          const ad = a.nextReleaseDate || '9999-12-31';
+          const bd = b.nextReleaseDate || '9999-12-31';
+          return ad.localeCompare(bd) || a.title.localeCompare(b.title, 'ja');
+        }
+      }
+    });
+
+    return items;
+  }
+
+  // --- Rendering: Supplies ---
+  function renderSuppliesTab() {
+    if (uiState.supplyActiveTag !== ALL_TAG && !appData.supplyTags.includes(uiState.supplyActiveTag)) {
+      uiState.supplyActiveTag = ALL_TAG;
+    }
+    renderTagTabs($('#supply-tag-tabs'), appData.supplyTags, appData.supplies, uiState.supplyActiveTag);
+
+    const items = getFilteredSortedSupplies();
+    const allExpanded = items.length > 0 && items.every((item) => uiState.expandedSupplyIds.has(item.id));
+    $('#btn-toggle-all-supplies').textContent = allExpanded ? 'すべて閉じる' : 'すべて開く';
+    $('#btn-toggle-all-supplies').disabled = items.length === 0;
 
     // Clean up stale selections
     const validIds = new Set(appData.supplies.map((s) => s.id));
@@ -447,7 +630,9 @@
     container.innerHTML = items
       .map((item) => {
         const isSelected = uiState.selectedSupplyIds.has(item.id);
+        const isExpanded = uiState.expandedSupplyIds.has(item.id);
         const isLow = item.quantity <= 1;
+        const lastDateText = item.lastPurchaseDate ? formatShortDate(item.lastPurchaseDate) : '未設定';
         const linkedTask = item.nextPurchaseDate
           ? appData.tasks.find(
               (t) => t.source === 'supply' && t.sourceId === item.id && t.date === item.nextPurchaseDate
@@ -461,49 +646,67 @@
             : '<span class="transfer-status">次回予定日 未設定</span>';
 
         return `
-          <article class="item-card${isSelected ? ' is-selected-card' : ''}${isLow ? ' is-low-stock' : ''}" data-supply-id="${escapeHtml(item.id)}">
-            <div class="item-card-header">
-              <div class="item-title-wrap">
-                <input type="checkbox" class="select-item-cb supply-select-cb" aria-label="${escapeHtml(item.name)}を選択"${isSelected ? ' checked' : ''} />
-                <h2 class="item-name">${escapeHtml(item.name)}</h2>
-                ${isLow ? '<span class="badge badge-warn">在庫少</span>' : ''}
-              </div>
-              <div class="item-card-actions">
-                <button type="button" class="icon-btn btn-edit-supply" aria-label="日用品を編集">
-                  <svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>
-                </button>
-                <button type="button" class="icon-btn is-danger btn-delete-supply" aria-label="日用品を削除">
-                  <svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-                </button>
-              </div>
-            </div>
-
-            <div class="qty-row">
-              <span class="qty-label">現在のストック</span>
-              <div class="stepper">
-                <button type="button" class="stepper-btn btn-supply-dec" aria-label="1個減らす"${item.quantity <= 0 ? ' disabled' : ''}>－</button>
-                <span class="qty-value">${item.quantity}<small style="font-size:0.75rem;font-weight:600;margin-left:2px;">${escapeHtml(item.unit)}</small></span>
-                <button type="button" class="stepper-btn btn-supply-inc" aria-label="1個増やす">＋</button>
-              </div>
-            </div>
-
-            <div class="dates-grid">
-              <div class="date-field">
-                <label>最終購入日</label>
-                <input type="date" class="input supply-last-date" value="${escapeHtml(item.lastPurchaseDate)}" aria-label="${escapeHtml(item.name)}の最終購入日" />
-              </div>
-              <div class="date-field">
-                <label>次回購入予定日</label>
-                <input type="date" class="input supply-next-date" value="${escapeHtml(item.nextPurchaseDate)}" aria-label="${escapeHtml(item.name)}の次回購入予定日" />
-              </div>
-            </div>
-
-            <div class="item-card-footer">
-              ${statusHtml}
-              <button type="button" class="btn btn-soft-supply btn-sm btn-transfer-supply">
-                <svg viewBox="0 0 24 24"><path d="M5 12h14"/><polyline points="12 5 19 12 12 19"/></svg>
-                <span>タスクへ転送</span>
+          <article class="item-card${isExpanded ? ' is-expanded' : ''}${isSelected ? ' is-selected-card' : ''}${isLow ? ' is-low-stock' : ''}" data-supply-id="${escapeHtml(item.id)}">
+            <div class="item-collapse-row">
+              <input type="checkbox" class="select-item-cb supply-select-cb" aria-label="${escapeHtml(item.name)}を選択"${isSelected ? ' checked' : ''} />
+              <button type="button" class="item-collapse-trigger" aria-expanded="${isExpanded}">
+                <div class="item-summary-main">
+                  <div class="item-title-line">
+                    <h2 class="item-name">${escapeHtml(item.name)}</h2>
+                    ${isLow ? '<span class="badge badge-warn">在庫少</span>' : ''}
+                    ${renderItemTagBadges(item.tags)}
+                  </div>
+                  <div class="item-summary-meta">
+                    <span class="summary-chip">在庫 <strong>${item.quantity}${escapeHtml(item.unit)}</strong></span>
+                    <span class="summary-chip">前回購入 <strong>${escapeHtml(lastDateText)}</strong></span>
+                  </div>
+                </div>
+                <svg class="chevron-icon" viewBox="0 0 24 24" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
               </button>
+            </div>
+
+            <div class="item-card-body"${isExpanded ? '' : ' hidden'}>
+              <div class="item-body-top">
+                <div class="item-tag-badges">
+                  ${(item.tags && item.tags.length > 0) ? renderItemTagBadges(item.tags) : '<span style="font-size:0.78rem;color:var(--text-muted);">タグ未設定</span>'}
+                </div>
+                <div class="item-card-actions">
+                  <button type="button" class="icon-btn btn-edit-supply" aria-label="日用品を編集">
+                    <svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                  </button>
+                  <button type="button" class="icon-btn is-danger btn-delete-supply" aria-label="日用品を削除">
+                    <svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                  </button>
+                </div>
+              </div>
+
+              <div class="qty-row">
+                <span class="qty-label">現在のストック</span>
+                <div class="stepper">
+                  <button type="button" class="stepper-btn btn-supply-dec" aria-label="1個減らす"${item.quantity <= 0 ? ' disabled' : ''}>－</button>
+                  <span class="qty-value">${item.quantity}<small style="font-size:0.75rem;font-weight:600;margin-left:2px;">${escapeHtml(item.unit)}</small></span>
+                  <button type="button" class="stepper-btn btn-supply-inc" aria-label="1個増やす">＋</button>
+                </div>
+              </div>
+
+              <div class="dates-grid">
+                <div class="date-field">
+                  <label>前回購入日</label>
+                  <input type="date" class="input supply-last-date" value="${escapeHtml(item.lastPurchaseDate)}" aria-label="${escapeHtml(item.name)}の前回購入日" />
+                </div>
+                <div class="date-field">
+                  <label>次回購入予定日</label>
+                  <input type="date" class="input supply-next-date" value="${escapeHtml(item.nextPurchaseDate)}" aria-label="${escapeHtml(item.name)}の次回購入予定日" />
+                </div>
+              </div>
+
+              <div class="item-card-footer">
+                ${statusHtml}
+                <button type="button" class="btn btn-soft-supply btn-sm btn-transfer-supply">
+                  <svg viewBox="0 0 24 24"><path d="M5 12h14"/><polyline points="12 5 19 12 12 19"/></svg>
+                  <span>タスクへ転送</span>
+                </button>
+              </div>
             </div>
           </article>
         `;
@@ -513,34 +716,29 @@
 
   // --- Rendering: Books ---
   function renderBooksTab() {
-    const q = uiState.bookSearch.trim().toLowerCase();
-    const items = appData.books
-      .filter((b) => !q || b.title.toLowerCase().includes(q))
-      .slice();
-
-    if (uiState.bookSort === 'nextRelease') {
-      items.sort((a, b) => {
-        const ad = a.nextReleaseDate || '9999-12-31';
-        const bd = b.nextReleaseDate || '9999-12-31';
-        return ad.localeCompare(bd) || a.title.localeCompare(b.title, 'ja');
-      });
-    } else if (uiState.bookSort === 'updated') {
-      items.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-    } else {
-      items.sort((a, b) => a.title.localeCompare(b.title, 'ja'));
+    if (uiState.bookActiveTag !== ALL_TAG && !appData.bookTags.includes(uiState.bookActiveTag)) {
+      uiState.bookActiveTag = ALL_TAG;
     }
+    renderTagTabs($('#book-tag-tabs'), appData.bookTags, appData.books, uiState.bookActiveTag);
+
+    const items = getFilteredSortedBooks();
+    const allExpanded = items.length > 0 && items.every((book) => uiState.expandedBookIds.has(book.id));
+    $('#btn-toggle-all-books').textContent = allExpanded ? 'すべて閉じる' : 'すべて開く';
+    $('#btn-toggle-all-books').disabled = items.length === 0;
 
     const container = $('#book-list');
     if (items.length === 0) {
       container.innerHTML =
         appData.books.length === 0
           ? '<div class="empty-state">書籍がまだ登録されていません。「書籍を追加」から登録してください。</div>'
-          : '<div class="empty-state">検索条件に一致する書籍がありません。</div>';
+          : '<div class="empty-state">条件に一致する書籍がありません。</div>';
       return;
     }
 
     container.innerHTML = items
       .map((book) => {
+        const isExpanded = uiState.expandedBookIds.has(book.id);
+        const lastDateText = book.lastPurchaseDate ? formatShortDate(book.lastPurchaseDate) : '未設定';
         const linkedTask = book.nextReleaseDate
           ? appData.tasks.find(
               (t) => t.source === 'book' && t.sourceId === book.id && t.date === book.nextReleaseDate
@@ -554,50 +752,72 @@
             : '<span class="transfer-status">次回販売日 未設定</span>';
 
         return `
-          <article class="item-card" data-book-id="${escapeHtml(book.id)}">
-            <div class="item-card-header">
-              <div class="item-title-wrap">
-                <h2 class="item-name">${escapeHtml(book.title)}</h2>
-              </div>
-              <div class="item-card-actions">
-                <button type="button" class="icon-btn btn-edit-book" aria-label="書籍を編集">
-                  <svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>
-                </button>
-                <button type="button" class="icon-btn is-danger btn-delete-book" aria-label="書籍を削除">
-                  <svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-                </button>
-              </div>
-            </div>
-
-            <div class="qty-row">
-              <span class="qty-label">最新所持巻数</span>
-              <div class="stepper">
-                <button type="button" class="stepper-btn btn-book-dec" aria-label="1巻減らす"${book.ownedVolume <= 0 ? ' disabled' : ''}>－</button>
-                <div class="vol-input-wrap">
-                  <input type="number" class="input vol-input book-vol-direct" min="0" max="9999" inputmode="numeric" value="${book.ownedVolume}" aria-label="${escapeHtml(book.title)}の所持巻数" />
-                  <span class="vol-unit">巻</span>
+          <article class="item-card${isExpanded ? ' is-expanded' : ''}" data-book-id="${escapeHtml(book.id)}">
+            <div class="item-collapse-row">
+              <button type="button" class="item-collapse-trigger" aria-expanded="${isExpanded}">
+                <div class="item-summary-main">
+                  <div class="item-title-line">
+                    <h2 class="item-name">${escapeHtml(book.title)}</h2>
+                    ${renderItemTagBadges(book.tags)}
+                  </div>
+                  <div class="item-summary-meta">
+                    <span class="summary-chip">所持 <strong>${book.ownedVolume}巻</strong></span>
+                    <span class="summary-chip">前回購入 <strong>${escapeHtml(lastDateText)}</strong></span>
+                  </div>
                 </div>
-                <button type="button" class="stepper-btn btn-book-inc" aria-label="1巻増やす">＋</button>
-              </div>
-            </div>
-
-            <div class="dates-grid">
-              <div class="date-field">
-                <label>前回発売日</label>
-                <input type="date" class="input book-prev-date" value="${escapeHtml(book.prevReleaseDate)}" aria-label="${escapeHtml(book.title)}の前回発売日" />
-              </div>
-              <div class="date-field">
-                <label>次回販売日</label>
-                <input type="date" class="input book-next-date" value="${escapeHtml(book.nextReleaseDate)}" aria-label="${escapeHtml(book.title)}の次回販売日" />
-              </div>
-            </div>
-
-            <div class="item-card-footer">
-              ${statusHtml}
-              <button type="button" class="btn btn-soft-book btn-sm btn-transfer-book">
-                <svg viewBox="0 0 24 24"><path d="M5 12h14"/><polyline points="12 5 19 12 12 19"/></svg>
-                <span>次回販売日をタスクへ転送</span>
+                <svg class="chevron-icon" viewBox="0 0 24 24" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
               </button>
+            </div>
+
+            <div class="item-card-body"${isExpanded ? '' : ' hidden'}>
+              <div class="item-body-top">
+                <div class="item-tag-badges">
+                  ${(book.tags && book.tags.length > 0) ? renderItemTagBadges(book.tags) : '<span style="font-size:0.78rem;color:var(--text-muted);">タグ未設定</span>'}
+                </div>
+                <div class="item-card-actions">
+                  <button type="button" class="icon-btn btn-edit-book" aria-label="書籍を編集">
+                    <svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                  </button>
+                  <button type="button" class="icon-btn is-danger btn-delete-book" aria-label="書籍を削除">
+                    <svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                  </button>
+                </div>
+              </div>
+
+              <div class="qty-row">
+                <span class="qty-label">最新所持巻数</span>
+                <div class="stepper">
+                  <button type="button" class="stepper-btn btn-book-dec" aria-label="1巻減らす"${book.ownedVolume <= 0 ? ' disabled' : ''}>－</button>
+                  <div class="vol-input-wrap">
+                    <input type="number" class="input vol-input book-vol-direct" min="0" max="9999" inputmode="numeric" value="${book.ownedVolume}" aria-label="${escapeHtml(book.title)}の所持巻数" />
+                    <span class="vol-unit">巻</span>
+                  </div>
+                  <button type="button" class="stepper-btn btn-book-inc" aria-label="1巻増やす">＋</button>
+                </div>
+              </div>
+
+              <div class="dates-grid-3">
+                <div class="date-field">
+                  <label>前回購入日</label>
+                  <input type="date" class="input book-last-purchase-date" value="${escapeHtml(book.lastPurchaseDate)}" aria-label="${escapeHtml(book.title)}の前回購入日" />
+                </div>
+                <div class="date-field">
+                  <label>前回発売日</label>
+                  <input type="date" class="input book-prev-date" value="${escapeHtml(book.prevReleaseDate)}" aria-label="${escapeHtml(book.title)}の前回発売日" />
+                </div>
+                <div class="date-field">
+                  <label>次回販売日</label>
+                  <input type="date" class="input book-next-date" value="${escapeHtml(book.nextReleaseDate)}" aria-label="${escapeHtml(book.title)}の次回販売日" />
+                </div>
+              </div>
+
+              <div class="item-card-footer">
+                ${statusHtml}
+                <button type="button" class="btn btn-soft-book btn-sm btn-transfer-book">
+                  <svg viewBox="0 0 24 24"><path d="M5 12h14"/><polyline points="12 5 19 12 12 19"/></svg>
+                  <span>次回販売日をタスクへ転送</span>
+                </button>
+              </div>
             </div>
           </article>
         `;
@@ -815,6 +1035,11 @@
     renderSuppliesTab();
   });
 
+  $('#supply-sort').addEventListener('change', (e) => {
+    uiState.supplySort = e.target.value;
+    renderSuppliesTab();
+  });
+
   $$('[data-supply-filter]').forEach((btn) => {
     btn.addEventListener('click', () => {
       uiState.supplyFilter = btn.dataset.supplyFilter;
@@ -825,6 +1050,25 @@
     });
   });
 
+  $('#supply-tag-tabs').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-tag-key]');
+    if (!btn) return;
+    uiState.supplyActiveTag = btn.dataset.tagKey;
+    renderSuppliesTab();
+  });
+
+  $('#btn-toggle-all-supplies').addEventListener('click', () => {
+    const visible = getFilteredSortedSupplies();
+    if (visible.length === 0) return;
+    const allExpanded = visible.every((item) => uiState.expandedSupplyIds.has(item.id));
+    if (allExpanded) {
+      visible.forEach((item) => uiState.expandedSupplyIds.delete(item.id));
+    } else {
+      visible.forEach((item) => uiState.expandedSupplyIds.add(item.id));
+    }
+    renderSuppliesTab();
+  });
+
   $('#btn-add-supply').addEventListener('click', () => {
     $('#modal-supply-title').textContent = '日用品を追加';
     $('#supply-id').value = '';
@@ -833,7 +1077,42 @@
     $('#supply-unit-input').value = '個';
     $('#supply-last-input').value = todayStr();
     $('#supply-next-input').value = '';
+    $('#supply-quick-tag-input').value = '';
+    uiState.supplyModalTags = new Set(
+      uiState.supplyActiveTag !== ALL_TAG ? [uiState.supplyActiveTag] : []
+    );
+    renderModalTagPicker('supply');
     openModal('modal-supply');
+  });
+
+  $('#supply-modal-tags').addEventListener('click', (e) => {
+    const chip = e.target.closest('[data-pick-tag]');
+    if (!chip) return;
+    const tag = chip.dataset.pickTag;
+    if (uiState.supplyModalTags.has(tag)) uiState.supplyModalTags.delete(tag);
+    else uiState.supplyModalTags.add(tag);
+    renderModalTagPicker('supply');
+  });
+
+  $('#btn-supply-quick-tag-add').addEventListener('click', () => {
+    const input = $('#supply-quick-tag-input');
+    const name = input.value.trim();
+    if (!name) return;
+    if (!appData.supplyTags.includes(name)) {
+      appData.supplyTags.push(name);
+      saveData();
+    }
+    uiState.supplyModalTags.add(name);
+    input.value = '';
+    renderModalTagPicker('supply');
+    renderSuppliesTab();
+  });
+
+  $('#supply-quick-tag-input').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      $('#btn-supply-quick-tag-add').click();
+    }
   });
 
   $('#form-supply').addEventListener('submit', (e) => {
@@ -844,9 +1123,11 @@
     const unit = $('#supply-unit-input').value.trim() || '個';
     const lastPurchaseDate = $('#supply-last-input').value;
     const nextPurchaseDate = $('#supply-next-input').value;
+    const tags = Array.from(uiState.supplyModalTags).filter((t) => appData.supplyTags.includes(t));
     if (!name) return;
 
     const now = new Date().toISOString();
+    let targetId = id;
     if (id) {
       const existing = appData.supplies.find((s) => s.id === id);
       if (existing) {
@@ -855,19 +1136,23 @@
         existing.unit = unit;
         existing.lastPurchaseDate = lastPurchaseDate;
         existing.nextPurchaseDate = nextPurchaseDate;
+        existing.tags = tags;
         existing.updatedAt = now;
       }
     } else {
+      targetId = createId('sup');
       appData.supplies.unshift({
-        id: createId('sup'),
+        id: targetId,
         name,
         quantity,
         unit,
         lastPurchaseDate,
         nextPurchaseDate,
+        tags,
         createdAt: now,
         updatedAt: now
       });
+      uiState.expandedSupplyIds.add(targetId);
     }
     saveData();
     closeModal('modal-supply');
@@ -885,6 +1170,13 @@
     if (e.target.closest('.supply-select-cb')) {
       if (e.target.checked) uiState.selectedSupplyIds.add(id);
       else uiState.selectedSupplyIds.delete(id);
+      renderSuppliesTab();
+      return;
+    }
+
+    if (e.target.closest('.item-collapse-trigger')) {
+      if (uiState.expandedSupplyIds.has(id)) uiState.expandedSupplyIds.delete(id);
+      else uiState.expandedSupplyIds.add(id);
       renderSuppliesTab();
       return;
     }
@@ -913,6 +1205,9 @@
       $('#supply-unit-input').value = item.unit || '個';
       $('#supply-last-input').value = item.lastPurchaseDate || '';
       $('#supply-next-input').value = item.nextPurchaseDate || '';
+      $('#supply-quick-tag-input').value = '';
+      uiState.supplyModalTags = new Set(item.tags || []);
+      renderModalTagPicker('supply');
       openModal('modal-supply');
       return;
     }
@@ -921,6 +1216,7 @@
       if (!window.confirm(`日用品「${item.name}」を削除しますか？`)) return;
       appData.supplies = appData.supplies.filter((s) => s.id !== id);
       uiState.selectedSupplyIds.delete(id);
+      uiState.expandedSupplyIds.delete(id);
       saveData();
       renderSuppliesTab();
       showToast('日用品を削除しました');
@@ -967,7 +1263,8 @@
       item.lastPurchaseDate = e.target.value;
       item.updatedAt = new Date().toISOString();
       saveData();
-      showToast('最終購入日を保存しました');
+      renderSuppliesTab();
+      showToast('前回購入日を保存しました');
     } else if (e.target.classList.contains('supply-next-date')) {
       item.nextPurchaseDate = e.target.value;
       item.updatedAt = new Date().toISOString();
@@ -1030,14 +1327,69 @@
     renderBooksTab();
   });
 
+  $('#book-tag-tabs').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-tag-key]');
+    if (!btn) return;
+    uiState.bookActiveTag = btn.dataset.tagKey;
+    renderBooksTab();
+  });
+
+  $('#btn-toggle-all-books').addEventListener('click', () => {
+    const visible = getFilteredSortedBooks();
+    if (visible.length === 0) return;
+    const allExpanded = visible.every((book) => uiState.expandedBookIds.has(book.id));
+    if (allExpanded) {
+      visible.forEach((book) => uiState.expandedBookIds.delete(book.id));
+    } else {
+      visible.forEach((book) => uiState.expandedBookIds.add(book.id));
+    }
+    renderBooksTab();
+  });
+
   $('#btn-add-book').addEventListener('click', () => {
     $('#modal-book-title').textContent = '書籍を追加';
     $('#book-id').value = '';
     $('#book-title-input').value = '';
     $('#book-vol-input').value = '1';
+    $('#book-last-purchase-input').value = '';
     $('#book-prev-input').value = '';
     $('#book-next-input').value = '';
+    $('#book-quick-tag-input').value = '';
+    uiState.bookModalTags = new Set(
+      uiState.bookActiveTag !== ALL_TAG ? [uiState.bookActiveTag] : []
+    );
+    renderModalTagPicker('book');
     openModal('modal-book');
+  });
+
+  $('#book-modal-tags').addEventListener('click', (e) => {
+    const chip = e.target.closest('[data-pick-tag]');
+    if (!chip) return;
+    const tag = chip.dataset.pickTag;
+    if (uiState.bookModalTags.has(tag)) uiState.bookModalTags.delete(tag);
+    else uiState.bookModalTags.add(tag);
+    renderModalTagPicker('book');
+  });
+
+  $('#btn-book-quick-tag-add').addEventListener('click', () => {
+    const input = $('#book-quick-tag-input');
+    const name = input.value.trim();
+    if (!name) return;
+    if (!appData.bookTags.includes(name)) {
+      appData.bookTags.push(name);
+      saveData();
+    }
+    uiState.bookModalTags.add(name);
+    input.value = '';
+    renderModalTagPicker('book');
+    renderBooksTab();
+  });
+
+  $('#book-quick-tag-input').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      $('#btn-book-quick-tag-add').click();
+    }
   });
 
   $('#form-book').addEventListener('submit', (e) => {
@@ -1045,30 +1397,39 @@
     const id = $('#book-id').value || null;
     const title = $('#book-title-input').value.trim();
     const ownedVolume = clampInt($('#book-vol-input').value, 0, 9999);
+    const lastPurchaseDate = $('#book-last-purchase-input').value;
     const prevReleaseDate = $('#book-prev-input').value;
     const nextReleaseDate = $('#book-next-input').value;
+    const tags = Array.from(uiState.bookModalTags).filter((t) => appData.bookTags.includes(t));
     if (!title) return;
 
     const now = new Date().toISOString();
+    let targetId = id;
     if (id) {
       const existing = appData.books.find((b) => b.id === id);
       if (existing) {
         existing.title = title;
         existing.ownedVolume = ownedVolume;
+        existing.lastPurchaseDate = lastPurchaseDate;
         existing.prevReleaseDate = prevReleaseDate;
         existing.nextReleaseDate = nextReleaseDate;
+        existing.tags = tags;
         existing.updatedAt = now;
       }
     } else {
+      targetId = createId('bok');
       appData.books.unshift({
-        id: createId('bok'),
+        id: targetId,
         title,
         ownedVolume,
+        lastPurchaseDate,
         prevReleaseDate,
         nextReleaseDate,
+        tags,
         createdAt: now,
         updatedAt: now
       });
+      uiState.expandedBookIds.add(targetId);
     }
     saveData();
     closeModal('modal-book');
@@ -1082,6 +1443,13 @@
     const id = card.dataset.bookId;
     const book = appData.books.find((b) => b.id === id);
     if (!book) return;
+
+    if (e.target.closest('.item-collapse-trigger')) {
+      if (uiState.expandedBookIds.has(id)) uiState.expandedBookIds.delete(id);
+      else uiState.expandedBookIds.add(id);
+      renderBooksTab();
+      return;
+    }
 
     if (e.target.closest('.btn-book-dec')) {
       book.ownedVolume = Math.max(0, book.ownedVolume - 1);
@@ -1104,8 +1472,12 @@
       $('#book-id').value = book.id;
       $('#book-title-input').value = book.title;
       $('#book-vol-input').value = String(book.ownedVolume);
+      $('#book-last-purchase-input').value = book.lastPurchaseDate || '';
       $('#book-prev-input').value = book.prevReleaseDate || '';
       $('#book-next-input').value = book.nextReleaseDate || '';
+      $('#book-quick-tag-input').value = '';
+      uiState.bookModalTags = new Set(book.tags || []);
+      renderModalTagPicker('book');
       openModal('modal-book');
       return;
     }
@@ -1113,6 +1485,7 @@
     if (e.target.closest('.btn-delete-book')) {
       if (!window.confirm(`書籍「${book.title}」を削除しますか？`)) return;
       appData.books = appData.books.filter((b) => b.id !== id);
+      uiState.expandedBookIds.delete(id);
       saveData();
       renderBooksTab();
       showToast('書籍を削除しました');
@@ -1162,6 +1535,13 @@
       e.target.value = String(book.ownedVolume);
       book.updatedAt = new Date().toISOString();
       saveData();
+      renderBooksTab();
+    } else if (e.target.classList.contains('book-last-purchase-date')) {
+      book.lastPurchaseDate = e.target.value;
+      book.updatedAt = new Date().toISOString();
+      saveData();
+      renderBooksTab();
+      showToast('前回購入日を保存しました');
     } else if (e.target.classList.contains('book-prev-date')) {
       book.prevReleaseDate = e.target.value;
       book.updatedAt = new Date().toISOString();
@@ -1172,6 +1552,172 @@
       book.updatedAt = new Date().toISOString();
       saveData();
       renderBooksTab();
+    }
+  });
+
+  // --- Event Listeners: Tag Manager ---
+  function renderTagManagerList() {
+    const type = uiState.tagManagerType;
+    if (!type) return;
+    const tags = type === 'supply' ? appData.supplyTags : appData.bookTags;
+    const items = type === 'supply' ? appData.supplies : appData.books;
+    const listEl = $('#tag-manager-list');
+
+    if (tags.length === 0) {
+      listEl.innerHTML = '<li class="empty-state">タグがまだありません。上の入力欄から追加してください。</li>';
+      return;
+    }
+
+    listEl.innerHTML = tags
+      .map((tag) => {
+        const count = items.filter((item) => (item.tags || []).includes(tag)).length;
+        if (uiState.editingTagName === tag) {
+          return `
+            <li class="tag-manager-row" data-tag-name="${escapeHtml(tag)}">
+              <div class="tag-manager-name-wrap">
+                <input type="text" class="input tag-rename-input" value="${escapeHtml(tag)}" maxlength="20" style="min-height:36px;" />
+              </div>
+              <div class="tag-manager-actions">
+                <button type="button" class="btn btn-primary btn-xs btn-save-tag-rename">保存</button>
+                <button type="button" class="btn btn-ghost btn-xs btn-cancel-tag-rename">取消</button>
+              </div>
+            </li>
+          `;
+        }
+        return `
+          <li class="tag-manager-row" data-tag-name="${escapeHtml(tag)}">
+            <div class="tag-manager-name-wrap">
+              <span class="tag-manager-name">${escapeHtml(tag)}</span>
+              <span class="badge badge-neutral">${count}件</span>
+            </div>
+            <div class="tag-manager-actions">
+              <button type="button" class="btn btn-outline btn-xs btn-start-tag-rename">編集</button>
+              <button type="button" class="btn btn-danger-ghost btn-xs btn-delete-tag">削除</button>
+            </div>
+          </li>
+        `;
+      })
+      .join('');
+  }
+
+  function openTagManager(type) {
+    uiState.tagManagerType = type;
+    uiState.editingTagName = null;
+    $('#modal-tags-title').textContent = type === 'supply' ? '日用品タグ管理' : '書籍タグ管理';
+    $('#new-tag-name-input').value = '';
+    renderTagManagerList();
+    openModal('modal-tags');
+  }
+
+  $('#btn-manage-supply-tags').addEventListener('click', () => openTagManager('supply'));
+  $('#btn-manage-book-tags').addEventListener('click', () => openTagManager('book'));
+
+  $('#form-add-tag').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const type = uiState.tagManagerType;
+    if (!type) return;
+    const input = $('#new-tag-name-input');
+    const name = input.value.trim();
+    if (!name) return;
+
+    const tags = type === 'supply' ? appData.supplyTags : appData.bookTags;
+    if (tags.includes(name)) {
+      showToast('同じ名前のタグがすでに存在します');
+      return;
+    }
+
+    tags.push(name);
+    input.value = '';
+    saveData();
+    renderTagManagerList();
+    renderCurrentTab();
+    showToast(`タグ「${name}」を追加しました`);
+  });
+
+  $('#tag-manager-list').addEventListener('click', (e) => {
+    const row = e.target.closest('[data-tag-name]');
+    if (!row) return;
+    const oldName = row.dataset.tagName;
+    const type = uiState.tagManagerType;
+    if (!type) return;
+
+    const tags = type === 'supply' ? appData.supplyTags : appData.bookTags;
+    const items = type === 'supply' ? appData.supplies : appData.books;
+
+    if (e.target.closest('.btn-start-tag-rename')) {
+      uiState.editingTagName = oldName;
+      renderTagManagerList();
+      const input = $('#tag-manager-list .tag-rename-input');
+      if (input) input.focus();
+      return;
+    }
+
+    if (e.target.closest('.btn-cancel-tag-rename')) {
+      uiState.editingTagName = null;
+      renderTagManagerList();
+      return;
+    }
+
+    if (e.target.closest('.btn-save-tag-rename')) {
+      const input = row.querySelector('.tag-rename-input');
+      const newName = input ? input.value.trim() : '';
+      if (!newName) return;
+      if (newName !== oldName && tags.includes(newName)) {
+        showToast('同じ名前のタグがすでに存在します');
+        return;
+      }
+
+      if (newName !== oldName) {
+        const idx = tags.indexOf(oldName);
+        if (idx !== -1) tags[idx] = newName;
+        for (const item of items) {
+          if (Array.isArray(item.tags) && item.tags.includes(oldName)) {
+            item.tags = uniqueTags(item.tags.map((t) => (t === oldName ? newName : t)));
+          }
+        }
+        if (type === 'supply' && uiState.supplyActiveTag === oldName) {
+          uiState.supplyActiveTag = newName;
+        }
+        if (type === 'book' && uiState.bookActiveTag === oldName) {
+          uiState.bookActiveTag = newName;
+        }
+        saveData();
+        showToast(`タグ名を「${newName}」に変更しました`);
+      }
+
+      uiState.editingTagName = null;
+      renderTagManagerList();
+      renderCurrentTab();
+      return;
+    }
+
+    if (e.target.closest('.btn-delete-tag')) {
+      const usedCount = items.filter((item) => (item.tags || []).includes(oldName)).length;
+      const msg =
+        usedCount > 0
+          ? `タグ「${oldName}」は${usedCount}件に設定されています。削除してもよろしいですか？`
+          : `タグ「${oldName}」を削除しますか？`;
+      if (!window.confirm(msg)) return;
+
+      if (type === 'supply') {
+        appData.supplyTags = appData.supplyTags.filter((t) => t !== oldName);
+        if (uiState.supplyActiveTag === oldName) uiState.supplyActiveTag = ALL_TAG;
+      } else {
+        appData.bookTags = appData.bookTags.filter((t) => t !== oldName);
+        if (uiState.bookActiveTag === oldName) uiState.bookActiveTag = ALL_TAG;
+      }
+
+      for (const item of items) {
+        if (Array.isArray(item.tags)) {
+          item.tags = item.tags.filter((t) => t !== oldName);
+        }
+      }
+
+      if (uiState.editingTagName === oldName) uiState.editingTagName = null;
+      saveData();
+      renderTagManagerList();
+      renderCurrentTab();
+      showToast(`タグ「${oldName}」を削除しました`);
     }
   });
 
@@ -1325,6 +1871,8 @@
         appData.tasks = mergeById(appData.tasks, incoming.tasks);
         appData.supplies = mergeById(appData.supplies, incoming.supplies);
         appData.books = mergeById(appData.books, incoming.books);
+        appData.supplyTags = uniqueTags([...appData.supplyTags, ...incoming.supplyTags]);
+        appData.bookTags = uniqueTags([...appData.bookTags, ...incoming.bookTags]);
       }
 
       saveData();
@@ -1359,6 +1907,7 @@
         unit: '袋',
         lastPurchaseDate: addDays(-20),
         nextPurchaseDate: addDays(3),
+        tags: ['日用品'],
         createdAt: now,
         updatedAt: now
       },
@@ -1369,17 +1918,24 @@
         unit: 'ロール',
         lastPurchaseDate: addDays(-10),
         nextPurchaseDate: '',
+        tags: ['トイレ用品'],
         createdAt: now,
         updatedAt: now
       }
     );
 
+    if (!appData.bookTags.includes('漫画')) {
+      appData.bookTags.push('漫画');
+    }
+
     appData.books.push({
       id: sampleBookId,
       title: 'サンプルコミック',
       ownedVolume: 12,
+      lastPurchaseDate: addDays(-90),
       prevReleaseDate: addDays(-90),
       nextReleaseDate: addDays(7),
+      tags: ['漫画'],
       createdAt: now,
       updatedAt: now
     });
@@ -1432,6 +1988,10 @@
     }
     appData = createEmptyData();
     uiState.selectedSupplyIds.clear();
+    uiState.expandedSupplyIds.clear();
+    uiState.expandedBookIds.clear();
+    uiState.supplyActiveTag = ALL_TAG;
+    uiState.bookActiveTag = ALL_TAG;
     saveData();
     refreshBackupSummary();
     renderCurrentTab();

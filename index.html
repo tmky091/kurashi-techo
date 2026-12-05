@@ -144,10 +144,27 @@
               <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
               <input type="search" id="supply-search" class="input" placeholder="日用品名で検索..." />
             </div>
+            <select id="supply-sort" class="input select-sm" aria-label="日用品の並び替え">
+              <option value="updated">更新が新しい順</option>
+              <option value="name">名前順</option>
+              <option value="qtyAsc">在庫数が少ない順</option>
+              <option value="qtyDesc">在庫数が多い順</option>
+              <option value="lastPurchaseDesc">前回購入日が新しい順</option>
+              <option value="nextPurchaseAsc">次回購入予定日が近い順</option>
+            </select>
             <div class="filter-pills" role="group" aria-label="日用品フィルター">
               <button type="button" class="pill-btn is-active" data-supply-filter="all">すべて</button>
               <button type="button" class="pill-btn" data-supply-filter="low">在庫少 (1以下)</button>
             </div>
+            <button type="button" id="btn-toggle-all-supplies" class="btn btn-outline btn-sm">すべて開く</button>
+          </div>
+
+          <div class="tag-tabs-bar">
+            <div id="supply-tag-tabs" class="tag-tabs-scroll" role="tablist" aria-label="日用品タグ切り替え"></div>
+            <button type="button" id="btn-manage-supply-tags" class="btn btn-outline btn-sm tag-manage-btn">
+              <svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>
+              <span>タグ管理</span>
+            </button>
           </div>
 
           <div id="supply-batch-bar" class="batch-bar" hidden>
@@ -181,11 +198,23 @@
               <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
               <input type="search" id="book-search" class="input" placeholder="書籍名で検索..." />
             </div>
-            <select id="book-sort" class="input select-sm" aria-label="並び替え">
+            <select id="book-sort" class="input select-sm" aria-label="書籍の並び替え">
               <option value="nextRelease">次回発売日が近い順</option>
-              <option value="updated">更新が新しい順</option>
+              <option value="lastPurchaseDesc">前回購入日が新しい順</option>
+              <option value="volDesc">所持巻数が多い順</option>
+              <option value="volAsc">所持巻数が少ない順</option>
               <option value="title">書籍名順</option>
+              <option value="updated">更新が新しい順</option>
             </select>
+            <button type="button" id="btn-toggle-all-books" class="btn btn-outline btn-sm">すべて開く</button>
+          </div>
+
+          <div class="tag-tabs-bar">
+            <div id="book-tag-tabs" class="tag-tabs-scroll" role="tablist" aria-label="書籍タグ切り替え"></div>
+            <button type="button" id="btn-manage-book-tags" class="btn btn-outline btn-sm tag-manage-btn">
+              <svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>
+              <span>タグ管理</span>
+            </button>
           </div>
         </div>
 
@@ -278,12 +307,20 @@
         </div>
         <div class="form-row">
           <div class="form-group">
-            <label for="supply-last-input" class="form-label">最終購入日</label>
+            <label for="supply-last-input" class="form-label">前回購入日</label>
             <input type="date" id="supply-last-input" class="input" />
           </div>
           <div class="form-group">
             <label for="supply-next-input" class="form-label">次回購入予定日</label>
             <input type="date" id="supply-next-input" class="input" />
+          </div>
+        </div>
+        <div class="form-group">
+          <span class="form-label">タグ</span>
+          <div id="supply-modal-tags" class="tag-picker"></div>
+          <div class="inline-tag-add">
+            <input type="text" id="supply-quick-tag-input" class="input" maxlength="20" placeholder="新しいタグを追加..." />
+            <button type="button" id="btn-supply-quick-tag-add" class="btn btn-outline btn-sm">追加</button>
           </div>
         </div>
         <div class="modal-footer">
@@ -309,9 +346,15 @@
           <label for="book-title-input" class="form-label">書籍名 <span class="req">*</span></label>
           <input type="text" id="book-title-input" class="input" required maxlength="100" placeholder="例：〇〇の冒険" />
         </div>
-        <div class="form-group">
-          <label for="book-vol-input" class="form-label">最新所持巻数</label>
-          <input type="number" id="book-vol-input" class="input" min="0" max="9999" value="1" inputmode="numeric" required />
+        <div class="form-row">
+          <div class="form-group">
+            <label for="book-vol-input" class="form-label">最新所持巻数</label>
+            <input type="number" id="book-vol-input" class="input" min="0" max="9999" value="1" inputmode="numeric" required />
+          </div>
+          <div class="form-group">
+            <label for="book-last-purchase-input" class="form-label">前回購入日</label>
+            <input type="date" id="book-last-purchase-input" class="input" />
+          </div>
         </div>
         <div class="form-row">
           <div class="form-group">
@@ -323,11 +366,38 @@
             <input type="date" id="book-next-input" class="input" />
           </div>
         </div>
+        <div class="form-group">
+          <span class="form-label">タグ</span>
+          <div id="book-modal-tags" class="tag-picker"></div>
+          <div class="inline-tag-add">
+            <input type="text" id="book-quick-tag-input" class="input" maxlength="20" placeholder="新しいタグを追加..." />
+            <button type="button" id="btn-book-quick-tag-add" class="btn btn-outline btn-sm">追加</button>
+          </div>
+        </div>
         <div class="modal-footer">
           <button type="button" class="btn btn-ghost" data-close-modal="modal-book">キャンセル</button>
           <button type="submit" class="btn btn-primary">保存する</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- MODAL: Tag Manager -->
+  <div id="modal-tags" class="modal-backdrop" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-tags-title">
+      <div class="modal-header">
+        <h2 id="modal-tags-title" class="modal-title">タグ管理</h2>
+        <button type="button" class="icon-btn modal-close" data-close-modal="modal-tags" aria-label="閉じる">
+          <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <form id="form-add-tag" class="quick-add-form">
+          <input type="text" id="new-tag-name-input" class="input" maxlength="20" placeholder="新しいタグ名を入力..." required />
+          <button type="submit" class="btn btn-primary">追加</button>
+        </form>
+        <ul id="tag-manager-list" class="tag-manager-list"></ul>
+      </div>
     </div>
   </div>
 
